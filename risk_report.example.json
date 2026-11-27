@@ -1,0 +1,9 @@
+{
+  "incident_id": "illustrative-only",
+  "run_id": "example-run",
+  "mode": "incident",
+  "affected_orders": 5,
+  "exposure_cents": 72500,
+  "synthetic_only": true,
+  "note": "Illustrative schema only. Do not use this file to authorize any remote update; generate a fresh report from the sandbox detector."
+}
