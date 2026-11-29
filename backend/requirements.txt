@@ -1,5 +1,7 @@
-fastapi
+﻿fastapi
 uvicorn
-flagsmith
+flagsmith>=6.3.0
 pydantic
 python-dotenv
+requests
+httpx
