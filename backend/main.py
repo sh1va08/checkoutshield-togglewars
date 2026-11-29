@@ -370,7 +370,6 @@ def checkout(req: CheckoutRequest) -> dict[str, Any]:
 def verify_otp(req: VerifyOtpRequest) -> dict[str, Any]:
     client = get_flagsmith_client()
 
-    # Accept either "code" or "otp_code" from the caller.
     submitted = req.code if req.code is not None else (req.otp_code or "")
     submitted = submitted.strip()
 
@@ -382,19 +381,20 @@ def verify_otp(req: VerifyOtpRequest) -> dict[str, Any]:
         first = history[0]
         latest = history[-1]
 
-        # Already finished: return the saved result (idempotent).
         if latest.get("status") in ("approved_after_otp", "blocked_failed_otp", "abandoned"):
             return latest
 
-        # Only a pending OTP order may be finalised.
-        if latest.get("status") != "otp_required":
+        if latest.get("status") not in ("otp_required", "otp_retry_required"):
             raise HTTPException(status_code=409, detail="Order is not awaiting OTP")
 
-        # Risky fixtures fail verification, using the stored order, not client input.
+        prior_failures = sum(1 for item in history if item.get("status") == "otp_retry_required")
+
         if submitted == DEMO_OTP_CODE and not first.get("is_fraud_sim"):
             status, reason = "approved_after_otp", "otp_verified"
+        elif prior_failures == 0 and not first.get("is_fraud_sim"):
+            status, reason = "otp_retry_required", "invalid_otp_1_attempt_left"
         else:
-            status, reason = "blocked_failed_otp", "invalid_otp"
+            status, reason = "blocked_failed_otp", "invalid_otp_max_attempts"
 
         event = make_follow_up_event(first, status, reason)
         save_order(event)
