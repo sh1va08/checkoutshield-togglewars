@@ -1,4 +1,4 @@
-﻿# What this program does:
+# What this program does:
 #   1. A shop sends us a checkout (who, how much, which card).
 #   2. We ask Flagsmith for the current rules (feature flags).
 #   3. We decide: block it, ask for an OTP code, or approve it.
@@ -379,18 +379,24 @@ def verify_otp(req: VerifyOtpRequest) -> dict[str, Any]:
         if not history:
             raise HTTPException(status_code=404, detail=f"Order not found: {req.order_id}")
 
-        # If the order is already finished, just return that result.
+        first = history[0]
         latest = history[-1]
+
+        # Already finished: return the saved result (idempotent).
         if latest.get("status") in ("approved_after_otp", "blocked_failed_otp", "abandoned"):
             return latest
 
-        # Check the code.
-        if submitted == DEMO_OTP_CODE:
+        # Only a pending OTP order may be finalised.
+        if latest.get("status") != "otp_required":
+            raise HTTPException(status_code=409, detail="Order is not awaiting OTP")
+
+        # Risky fixtures fail verification, using the stored order, not client input.
+        if submitted == DEMO_OTP_CODE and not first.get("is_fraud_sim"):
             status, reason = "approved_after_otp", "otp_verified"
         else:
             status, reason = "blocked_failed_otp", "invalid_otp"
 
-        event = make_follow_up_event(history[0], status, reason)
+        event = make_follow_up_event(first, status, reason)
         save_order(event)
 
     if status == "approved_after_otp":
@@ -413,6 +419,8 @@ def abandon_checkout(req: AbandonRequest) -> dict[str, Any]:
         latest = history[-1]
         if latest.get("status") in ("abandoned", "approved_after_otp", "blocked_failed_otp"):
             return latest
+    if latest.get("status") != "otp_required":
+        raise HTTPException(status_code=409, detail="Order is not awaiting OTP")
 
         reason = (req.reason or "").strip() or "otp_abandoned"
         event = make_follow_up_event(history[0], "abandoned", reason)
